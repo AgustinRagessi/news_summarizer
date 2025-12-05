@@ -1,0 +1,1404 @@
+{
+  "name": "News Summarizer - n8n",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 10,
+              "unit": "minutes"
+            }
+          ]
+        }
+      },
+      "name": "Cron",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        -1296,
+        96
+      ],
+      "id": "1b57e100-f78c-44c0-9b97-753983781ced"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "jsonParameters": true,
+        "options": {
+          "batchInterval": 60000,
+          "batchSize": 1
+        },
+        "bodyParametersJson": "={{ { \"model\": \"llama-3.1-8b-instant\", \"messages\": [ { \"role\": \"system\", \"content\": \"You are a news summarizer. Write concise 2-sentence summaries that capture the main point and why it matters. Do not copy text directly. Do not add anything else other than the summary of the news; do NOT add extra constructions like \\\"Aqui tienes un resumen de 2 oraciones\\\" or anything similar, JUST the summary.\" }, { \"role\": \"user\", \"content\": \"Articulo: \" + ($json.content || $json.description || '').replace(/\\n/g, ' ').replace(/\"/g, '').replace(/\\[\\+\\d+ chars\\]/g, '').trim() } ], \"max_tokens\": 200, \"temperature\": 0.3 } }}",
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer YOUR_GROQ_API_KEY_HERE\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "name": "Summarize Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        3680,
+        -16
+      ],
+      "id": "74c4f219-3160-4446-abe0-1a6117fb6cbe"
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex"
+      },
+      "name": "Merge2",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [
+        3920,
+        240
+      ],
+      "id": "8df261af-aad2-473f-8531-432516b2c3be"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Extract summary from Groq response and attach to article\nconst items = $input.all();\n\nreturn items.map(item => {\n  const summary = item.json.choices?.[0]?.message?.content || '';\n  \n  return {\n    json: {\n      title: item.json.title || '',\n      url: item.json.url || '',\n      source: item.json.source || '',\n      publishedAt: item.json.publishedAt || '',\n      summary: summary.trim(),\n      category: item.json.category || '',\n      content: item.json.content || ''\n    }\n  };\n});"
+      },
+      "name": "Extract Summaries",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        4160,
+        240
+      ],
+      "id": "75e2cd3f-91ac-40e0-ac6f-a8d9591e316d"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "jsonParameters": true,
+        "options": {
+          "batchInterval": 4000,
+          "batchSize": 2
+        },
+        "bodyParametersJson": "={{ { \"model\": \"llama-3.1-8b-instant\", \"messages\": [ { \"role\": \"system\", \"content\": \"You analyze news sentiment. Respond with ONLY ONE emoji: 😊 for positive news, 😐 for neutral news, or 😟 for negative news. Nothing else, just the emoji.\" }, { \"role\": \"user\", \"content\": \"Title: \" + $json.title + \"\\nSummary: \" + $json.summary } ], \"max_tokens\": 5, \"temperature\": 0.2 } }}",
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer YOUR_GROQ_API_KEY_HERE\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "name": "Analyze Emotional Tone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        4320,
+        0
+      ],
+      "id": "7f9a50fd-2425-4dfd-884a-8ba2dfde937b"
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "jsonParameters": true,
+        "options": {
+          "batchInterval": 4000,
+          "batchSize": 2
+        },
+        "bodyParametersJson": "={{ { \"model\": \"llama-3.1-8b-instant\", \"messages\": [ { \"role\": \"system\", \"content\": \"You analyze news for breaking/critical events. Respond in this EXACT format:\\nKEYWORDS: [comma-separated keywords if found, or 'none']\\nCRITICALITY: [CRITICAL/HIGH/MEDIUM/LOW]\\n\\nCritical keywords include: accidents, deaths, disappearances, crimes, violence, emergencies, disasters, alerts, threats. CRITICAL=immediate danger/major tragedy. HIGH=serious crime/significant accident. MEDIUM=minor incident. LOW=no critical events.\" }, { \"role\": \"user\", \"content\": \"Title: \" + $json.title + \"\\nSummary: \" + $json.summary } ], \"max_tokens\": 50, \"temperature\": 0.2 } }}",
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer YOUR_GROQ_API_KEY_HERE\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "name": "Detect Breaking News",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        4544,
+        0
+      ],
+      "id": "883c29b2-1952-4045-83b2-520e87e50541"
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex"
+      },
+      "name": "Merge Emotional Tone",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [
+        4432,
+        240
+      ],
+      "id": "57ffad82-9bae-4a3a-bd51-e17e96a5e2eb"
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex"
+      },
+      "name": "Merge Breaking News",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [
+        4704,
+        240
+      ],
+      "id": "7a684e17-f5af-40ce-a041-f57ba26df9da"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse emotional tone and breaking news analysis\n// Input 0: Original article data from Merge Emotional Tone\n// Input 1: Breaking news analysis from Detect Breaking News\n\nconst mergeEmotionalToneItems = $('Merge Emotional Tone').all();\nconst detectBreakingNewsItems = $('Detect Breaking News').all();\n\nconst results = [];\n\nfor (let i = 0; i < mergeEmotionalToneItems.length; i++) {\n  const baseItem = mergeEmotionalToneItems[i].json;\n  \n  // Extract emotional tone emoji from Analyze Emotional Tone response\n  const emotionalToneRaw = baseItem.choices?.[0]?.message?.content || '';\n  const emotionalTone = emotionalToneRaw.trim() || '😐';\n  \n  // Extract breaking news analysis from Detect Breaking News\n  const breakingNewsItem = detectBreakingNewsItems[i]?.json || {};\n  const breakingNewsRaw = breakingNewsItem.choices?.[0]?.message?.content || '';\n  \n  let criticalKeywords = 'none';\n  let criticality = 'LOW';\n  \n  if (breakingNewsRaw) {\n    const keywordsMatch = breakingNewsRaw.match(/KEYWORDS:\\s*(.+?)(?:\\n|$)/i);\n    const criticalityMatch = breakingNewsRaw.match(/CRITICALITY:\\s*(CRITICAL|HIGH|MEDIUM|LOW)/i);\n    \n    if (keywordsMatch) criticalKeywords = keywordsMatch[1].trim();\n    if (criticalityMatch) criticality = criticalityMatch[1].trim();\n  }\n  \n  results.push({\n    json: {\n      title: baseItem.title || '',\n      url: baseItem.url || '',\n      source: baseItem.source || '',\n      publishedAt: baseItem.publishedAt || '',\n      summary: baseItem.summary || '',\n      category: baseItem.category || '',\n      emotionalTone: emotionalTone,\n      criticalKeywords: criticalKeywords,\n      criticality: criticality\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4928,
+        240
+      ],
+      "id": "2678390b-2e32-4cbb-b7ec-9554955d2405",
+      "name": "Parse Analysis Results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to add line breaks every N characters at word boundaries\nfunction addLineBreaks(text, maxLength = 80) {\n  if (!text || text.length <= maxLength) return text;\n  \n  const words = text.split(' ');\n  const lines = [];\n  let currentLine = '';\n  \n  for (const word of words) {\n    if ((currentLine + ' ' + word).length <= maxLength) {\n      currentLine += (currentLine ? ' ' : '') + word;\n    } else {\n      if (currentLine) lines.push(currentLine);\n      currentLine = word;\n    }\n  }\n  if (currentLine) lines.push(currentLine);\n  \n  return lines.join('\\n');\n}\n\n// Get ALL items from the input (all articles with analysis)\nconst allItems = $input.all();\n\nif (allItems.length === 0) {\n  return [{ json: { error: 'No articles found' } }];\n}\n\n// Map over each item and format it for Google Sheets\n// Each input item becomes one output item (one row in spreadsheet)\nreturn allItems.map(item => ({\n  json: {\n    title: addLineBreaks(item.json.title || '', 30),\n    publishedAt: item.json.publishedAt || '',\n    category: addLineBreaks(item.json.category || '', 10),\n    summary: addLineBreaks(item.json.summary || '', 60),\n    emotionalTone: item.json.emotionalTone || '😐',\n    criticalKeywords: addLineBreaks(item.json.criticalKeywords || 'none', 30),\n    criticality: item.json.criticality || 'LOW',\n    source: addLineBreaks(item.json.source || '', 20),\n    url: item.json.url || ''\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5136,
+        240
+      ],
+      "id": "226036cc-a95c-448c-8cf6-9d63c90ebc33",
+      "name": "Format Output"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit?gid=0#gid=0",
+          "__regex": "https:\\/\\/(?:drive|docs)\\.google\\.com(?:\\/.*|)\\/d\\/([0-9a-zA-Z\\-_]+)(?:\\/.*|)"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "publishedAt",
+              "displayName": "publishedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "emotionalTone",
+              "displayName": "emotionalTone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criticalKeywords",
+              "displayName": "criticalKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criticality",
+              "displayName": "criticality",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5744,
+        160
+      ],
+      "id": "fbed0b49-2c0c-4595-b5ea-dd0234db3328",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JhQA9KRTfP6mRiYG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "fieldsToMatchString": "title",
+        "joinMode": "keepNonMatches",
+        "outputDataFrom": "input1",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        5424,
+        176
+      ],
+      "id": "08d5cfe1-829b-4c24-a798-64aaa5a5fbe0",
+      "name": "Merge3"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Track execution count and determine if we need to clear the spreadsheet\n// Clear every 12 executions (2 days with 4-hour intervals)\n\nconst CLEAR_INTERVAL = 2;\n\n// Use static data to persist count across executions (survives workflow restarts)\nconst staticData = $getWorkflowStaticData('global');\nconst executionCount = (staticData.executionCount || 0) + 1;\n\n// Store the count for next execution\nstaticData.executionCount = executionCount;\n\n// Clear on executions 1, 13, 25, 37, etc. (every 12 executions)\nconst shouldClear = executionCount % CLEAR_INTERVAL === 1;\n\nreturn [{\n  json: {\n    executionCount,\n    shouldClear,\n    message: shouldClear ? `Will clear spreadsheet before processing (execution #${executionCount})` : `Normal execution #${executionCount}`\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1040,
+        96
+      ],
+      "id": "e5cb1945-9b21-4817-a46a-2ec4e21babe5",
+      "name": "Check if Clear Needed",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.shouldClear }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -784,
+        96
+      ],
+      "id": "fdc547c0-8cb7-409a-8c7f-f1cf961f916a",
+      "name": "Should Clear?"
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        144
+      ],
+      "id": "8495f45b-9e1d-4352-8884-c2785559f395",
+      "name": "Merge After Clear Check",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate category page URLs to scrape\nconst CONFIG = {\n  ARTICLES_PER_CATEGORY: 2,\n  CATEGORIES: [\n    'cordoba',\n    'actualidad',\n    'internacionales',\n    'curiosidades',\n    'politica-y-economia',\n    'salud'\n  ]\n};\n\nconst categoryUrls = CONFIG.CATEGORIES.map(category => ({\n  json: {\n    categoryUrl: `https://cordoba.mitelefe.com/${category}/`,\n    category: category,\n    articlesPerCategory: CONFIG.ARTICLES_PER_CATEGORY\n  }\n}));\n\nreturn categoryUrls;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        64
+      ],
+      "id": "74b3b50c-e9cb-47ea-b0b1-e4d1e4cad63a",
+      "name": "Generate Category URLs"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.categoryUrl }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        64
+      ],
+      "id": "b06b117d-5128-4af6-94a8-ab4a0a67d904",
+      "name": "Fetch Category Page"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract article URLs from category page HTML\n// Process ALL input items (one per category)\nconst allItems = $input.all();\nconst allArticleUrls = [];\n\n// Get configuration from Generate Category URLs node\nconst configNode = $('Generate Category URLs').first().json;\nconst articlesPerCategory = configNode.articlesPerCategory || 3;\n\nfor (let i = 0; i < allItems.length; i++) {\n  const inputData = allItems[i].json;\n  const htmlContent = inputData.body || inputData.data || inputData.html || JSON.stringify(inputData);\n  \n  // Get category info from the corresponding item in Generate Category URLs\n  const categoryData = $('Generate Category URLs').all()[i].json;\n  const category = categoryData.category || 'unknown';\n  \n  if (!htmlContent || typeof htmlContent !== 'string') {\n    allArticleUrls.push({ json: { error: 'No HTML content received', category, debug: Object.keys(inputData) } });\n    continue;\n  }\n  \n  const articleUrls = [];\n  const seen = new Set();\n  \n  // Extract all links from the HTML\n  const linkPattern = /href=\"([^\"]+)\"/g;\n  const matches = [...htmlContent.matchAll(linkPattern)];\n  \n  for (const match of matches) {\n    let url = match[1];\n    \n    // Make URL absolute if relative\n    if (url.startsWith('/')) {\n      url = 'https://cordoba.mitelefe.com' + url;\n    }\n    \n    // Normalize http to https for consistent checking\n    url = url.replace('http://', 'https://');\n    \n    // Only keep URLs from this category that look like articles\n    if (!url.includes(`cordoba.mitelefe.com/${category}/`)) continue;\n    if (url.includes('#') || url.includes('javascript:')) continue;\n    \n    // Remove trailing slash for consistent checking\n    const cleanUrl = url.replace(/\\/$/, '');\n    \n    // Skip if it's exactly the category page (no article slug after category)\n    if (cleanUrl === `https://cordoba.mitelefe.com/${category}`) continue;\n    \n    // Split URL and find where the category is\n    const urlParts = cleanUrl.split('/');\n    const categoryIndex = urlParts.indexOf(category);\n    \n    // CRITICAL: Check if there's content AFTER the category (the article slug/title)\n    // If category is the last part of the URL, it's NOT an article, it's the category page\n    if (categoryIndex === -1 || categoryIndex >= urlParts.length - 1) continue;\n    \n    // Get the slug (part after category)\n    const slug = urlParts[categoryIndex + 1];\n    \n    // Validate the slug: must exist, be long enough, have hyphens, and NOT be the category itself\n    if (!slug || slug.length < 5 || !slug.includes('-') || slug === category) continue;\n    \n    // Avoid duplicates\n    if (seen.has(url)) continue;\n    seen.add(url);\n    \n    articleUrls.push({\n      json: {\n        articleUrl: url,\n        category: category,\n        source: 'Mitelefe Córdoba'\n      }\n    });\n    \n    if (articleUrls.length >= articlesPerCategory) break;\n  }\n  \n  if (articleUrls.length === 0) {\n    allArticleUrls.push({ json: { error: `No articles found for category: ${category}`, totalLinks: matches.length } });\n  } else {\n    // Add all articles from this category to the output\n    allArticleUrls.push(...articleUrls);\n  }\n}\n\nif (allArticleUrls.length === 0) {\n  return [{ json: { error: 'No articles found in any category' } }];\n}\n\nreturn allArticleUrls;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        64
+      ],
+      "id": "45ffdb44-4fcc-4b48-98ec-c36e933e2b3e",
+      "name": "Parse Category Links"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.articleUrl }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2544,
+        64
+      ],
+      "id": "51e90a83-e0f1-43cc-a14e-2331a5f170f1",
+      "name": "Fetch Article Body"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract article title and body content from HTML\n// Process ALL input items (all articles)\nconst allItems = $input.all();\nconst extractedArticles = [];\n\nfor (let i = 0; i < allItems.length; i++) {\n  const inputData = allItems[i].json;\n  const htmlContent = inputData.body || inputData.data || inputData.html || JSON.stringify(inputData);\n  \n  // Get article metadata from the corresponding Parse Category Links item\n  const articleMetadata = $('Parse Category Links').all()[i].json;\n  const articleUrl = articleMetadata.articleUrl || inputData.articleUrl || '';\n  const category = articleMetadata.category || inputData.category || 'unknown';\n  const source = articleMetadata.source || inputData.source || 'Mitelefe Córdoba';\n\n  console.log(articleMetadata)\n  \n  if (!htmlContent || typeof htmlContent !== 'string') {\n    extractedArticles.push({ json: { error: 'No HTML content received', articleUrl } });\n    continue;\n  }\n  \n  // Extract published date from <time datetime=\"...\"> tag (Buenos Aires timezone)\n  let publishedAt = new Date().toISOString(); // Fallback to current time\n  const timeMatch = htmlContent.match(/<time[^>]*datetime=\"([^\"]+)\"[^>]*>/);\n  if (timeMatch) {\n    publishedAt = timeMatch[1].trim(); // Keep original datetime as-is (e.g., \"2025-11-13 11:28:26\")\n  }\n  \n  // Extract title from <h1> tag or URL slug as fallback\n  let title = '';\n  const h1Match = htmlContent.match(/<h1[^>]*>([^<]+)<\\/h1>/);\n  if (h1Match) {\n    title = h1Match[1].trim();\n  } else {\n    // Fallback: extract from URL slug\n    const urlParts = articleUrl.replace(/\\/$/, '').split('/');\n    const slug = urlParts[urlParts.length - 1] || '';\n    title = slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n  }\n  \n  // Extract body content between <!--Text--> markers or from <p> tags\n  let bodyContent = '';\n  \n  // Method 1: Try to find content between <!--Text--> and <!--//Text-->\n  const textMarkerMatch = htmlContent.match(/<!--Text-->([\\s\\S]*?)<!--\\/\\/Text-->/);\n  if (textMarkerMatch) {\n    const textSection = textMarkerMatch[1];\n    // Extract all <p> tags within this section\n    const pTags = textSection.matchAll(/<p[^>]*>([\\s\\S]*?)<\\/p>/g);\n    const paragraphs = [];\n    \n    for (const pMatch of pTags) {\n      let paragraph = pMatch[1]\n        .replace(/<[^>]+>/g, ' ')  // Remove HTML tags\n        .replace(/&nbsp;/g, ' ')\n        .replace(/&amp;/g, '&')\n        .replace(/&quot;/g, '\"')\n        .replace(/&#39;/g, \"'\")\n        .replace(/&lt;/g, '<')\n        .replace(/&gt;/g, '>')\n        .replace(/\\s+/g, ' ')\n        .trim();\n      \n      // Skip empty paragraphs, ads, or social prompts\n      if (paragraph.length > 20 && \n          !paragraph.includes('Publicidad') && \n          !paragraph.includes('SUMATE AL CANAL') &&\n          !paragraph.includes('Para unirte al canal') &&\n          !paragraph.includes('WhatsApp') &&\n          !paragraph.includes('redes sociales')) {\n        paragraphs.push(paragraph);\n      }\n    }\n    \n    bodyContent = paragraphs.join(' ');\n  }\n  \n  // Method 2: Fallback - extract all <p> tags from entire HTML\n  if (!bodyContent || bodyContent.length < 50) {\n    const allPTags = htmlContent.matchAll(/<p[^>]*>([\\s\\S]*?)<\\/p>/g);\n    const paragraphs = [];\n    \n    for (const pMatch of allPTags) {\n      let paragraph = pMatch[1]\n        .replace(/<[^>]+>/g, ' ')\n        .replace(/&nbsp;/g, ' ')\n        .replace(/&amp;/g, '&')\n        .replace(/&quot;/g, '\"')\n        .replace(/&#39;/g, \"'\")\n        .replace(/&lt;/g, '<')\n        .replace(/&gt;/g, '>')\n        .replace(/\\s+/g, ' ')\n        .trim();\n      \n      if (paragraph.length > 20 && \n          !paragraph.includes('Publicidad') && \n          !paragraph.includes('SUMATE AL CANAL') &&\n          !paragraph.includes('Para unirte al canal') &&\n          !paragraph.includes('WhatsApp') &&\n          !paragraph.includes('redes sociales')) {\n        paragraphs.push(paragraph);\n      }\n    }\n    \n    bodyContent = paragraphs.join(' ');\n  }\n  \n  // Truncate if too long (Groq has token limits)\n  if (bodyContent.length > 2000) {\n    bodyContent = bodyContent.substring(0, 2000) + '...';\n  }\n  \n  extractedArticles.push({\n    json: {\n      title: title,\n      url: articleUrl,\n      source: source,\n      publishedAt: publishedAt,\n      description: `Noticia de ${category}`,\n      content: bodyContent || title,\n      category: category\n    }\n  });\n}\n\nif (extractedArticles.length === 0) {\n  return [{ json: { error: 'No articles extracted' } }];\n}\n\nreturn extractedArticles;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2736,
+        64
+      ],
+      "id": "38070ac0-f73f-46ab-b4b9-532e5e1cd004",
+      "name": "Extract Article Text (MiTelefe)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate Cadena3 category URLs\nconst CONFIG = {\n  ARTICLES_PER_CATEGORY: 2,\n  CATEGORIES: [\n    { name: 'politica-y-economia', id: 10 },\n    { name: 'tecnologia', id: 11 },\n    { name: 'mundo', id: 15 },\n    { name: 'sociedad', id: 6 },\n    { name: 'ciencia', id: 23 },\n    { name: 'salud', id: 1 }\n  ]\n};\n\nconst categoryUrls = CONFIG.CATEGORIES.map(category => ({\n  json: {\n    categoryUrl: `https://www.cadena3.com/noticias/${category.name}/${category.id}`,\n    category: category.name,\n    articlesPerCategory: CONFIG.ARTICLES_PER_CATEGORY,\n    source: 'Cadena3'\n  }\n}));\n\nreturn categoryUrls;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        288
+      ],
+      "id": "58fe0239-3adf-4093-aa75-2cd0e5e5fa6e",
+      "name": "Generate Cadena3 URLs"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.categoryUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        288
+      ],
+      "id": "995f15a4-ebc8-49a7-afbd-c477956d97a7",
+      "name": "Fetch Cadena3 Category"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Cadena3 article URLs from category page\nconst allItems = $input.all();\nconst allArticleUrls = [];\n\nconst configNode = $('Generate Cadena3 URLs').first().json;\nconst articlesPerCategory = configNode.articlesPerCategory || 2;\n\nfor (let i = 0; i < allItems.length; i++) {\n  const inputData = allItems[i].json;\n  const htmlContent = inputData.body || inputData.data || inputData.html || JSON.stringify(inputData);\n  \n  const categoryData = $('Generate Cadena3 URLs').all()[i].json;\n  const category = categoryData.category || 'unknown';\n  \n  if (!htmlContent || typeof htmlContent !== 'string') {\n    allArticleUrls.push({ json: { error: 'No HTML content', category } });\n    continue;\n  }\n  \n  const articleUrls = [];\n  const seen = new Set();\n  \n  // Extract links using regex pattern for Cadena3 article links\n  // Look for <a class=\"enlace-absoluto\" href=\"/noticia/...\">\n  const linkPattern = new RegExp('<a[^>]*class=\"enlace-absoluto\"[^>]*href=\"([^\"]*\\\\/noticia\\\\/[^\"]+)\"[^>]*>', 'gi');\n  const matches = [...htmlContent.matchAll(linkPattern)];\n  \n  for (const match of matches) {\n    let href = match[1];\n    \n    // Skip invalid links\n    if (href.includes('#') || href.includes('javascript:') || href.length < 15) continue;\n    \n    // Build full URL\n    let url = href.startsWith('http') ? href : `https://www.cadena3.com${href}`;\n    \n    // Normalize to https\n    url = url.replace('http://', 'https://');\n    \n    // Avoid duplicates\n    if (seen.has(url)) continue;\n    seen.add(url);\n    \n    articleUrls.push({\n      json: {\n        articleUrl: url,\n        category: category,\n        source: 'Cadena3'\n      }\n    });\n    \n    if (articleUrls.length >= articlesPerCategory) break;\n  }\n  \n  if (articleUrls.length === 0) {\n    allArticleUrls.push({ json: { error: `No articles found for ${category}` } });\n  } else {\n    allArticleUrls.push(...articleUrls);\n  }\n}\n\nif (allArticleUrls.length === 0) {\n  return [{ json: { error: 'No Cadena3 articles found' } }];\n}\n\nreturn allArticleUrls;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        288
+      ],
+      "id": "0e0fdfcf-87d0-425e-936e-b7b2e846dc0b",
+      "name": "Parse Cadena3 Links"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.articleUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2544,
+        288
+      ],
+      "id": "fe5edfbe-970a-4636-a278-ed6c23d59894",
+      "name": "Fetch Cadena3 Body"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Cadena3 article text from <div id=\"cuerpo-nota\"> container\nconst allItems = $input.all();\nconst extractedArticles = [];\n\nfor (let i = 0; i < allItems.length; i++) {\n  const inputData = allItems[i].json;\n  const htmlContent = inputData.body || inputData.data || inputData.html || JSON.stringify(inputData);\n  \n  const articleMetadata = $('Parse Cadena3 Links').all()[i].json;\n  const articleUrl = articleMetadata.articleUrl || '';\n  const category = articleMetadata.category || 'unknown';\n  const source = articleMetadata.source || 'Cadena3';\n  \n  if (!htmlContent || typeof htmlContent !== 'string') {\n    extractedArticles.push({ json: { error: 'No HTML content', articleUrl } });\n    continue;\n  }\n  \n  // Extract title from <h1> tag\n  let title = '';\n  const h1Match = htmlContent.match(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/);\n  if (h1Match) {\n    title = h1Match[1]\n      .replace(/<[^>]+>/g, '')\n      .replace(/&nbsp;/g, ' ')\n      .replace(/&amp;/g, '&')\n      .replace(/&quot;/g, '\"')\n      .replace(/&#39;/g, \"'\")\n      .replace(/\\s+/g, ' ')\n      .trim();\n  } else {\n    const urlParts = articleUrl.replace(/\\/$/, '').split('/');\n    const slug = urlParts[urlParts.length - 1] || '';\n    title = slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n  }\n  \n  // Extract published date\n  let publishedAt = new Date().toISOString();\n  const timeMatch = htmlContent.match(/<time[^>]*datetime=\"([^\"]+)\"[^>]*>/);\n  if (timeMatch) {\n    publishedAt = timeMatch[1].trim();\n  }\n  \n  // Extract body from <div id=\"cuerpo-nota\"> container\n  let bodyContent = '';\n  const cuerpoNotaMatch = htmlContent.match(/<div id=\"cuerpo-nota\"[^>]*>([\\s\\S]*?)<\\/div>/);\n  \n  if (cuerpoNotaMatch) {\n    const cuerpoSection = cuerpoNotaMatch[1];\n    const paragraphs = [];\n    \n    // Extract all <p> tags within the cuerpo-nota div\n    const pPattern = /<p[^>]*>([\\s\\S]*?)<\\/p>/gi;\n    const pMatches = [...cuerpoSection.matchAll(pPattern)];\n    \n    for (const pMatch of pMatches) {\n      const rawParagraph = pMatch[1];\n      \n      // Skip paragraphs that only contain images (filter out <p><img>...</p>)\n      if (rawParagraph.trim().match(/^<img[^>]*>$/)) continue;\n      \n      let paragraph = rawParagraph\n        .replace(/<[^>]+>/g, ' ')\n        .replace(/&nbsp;/g, ' ')\n        .replace(/&amp;/g, '&')\n        .replace(/&quot;/g, '\"')\n        .replace(/&#39;/g, \"'\")\n        .replace(/&lt;/g, '<')\n        .replace(/&gt;/g, '>')\n        .replace(/\\s+/g, ' ')\n        .trim();\n      \n      if (paragraph.length > 20) {\n        paragraphs.push(paragraph);\n      }\n    }\n    \n    bodyContent = paragraphs.join(' ');\n  }\n  \n  // Fallback: extract all <p> tags if cuerpo-nota not found\n  if (!bodyContent || bodyContent.length < 50) {\n    const allPTags = htmlContent.matchAll(/<p[^>]*>([\\s\\S]*?)<\\/p>/g);\n    const fallbackParagraphs = [];\n    \n    for (const pMatch of allPTags) {\n      const rawParagraph = pMatch[1];\n      if (rawParagraph.trim().match(/^<img[^>]*>$/)) continue;\n      \n      let paragraph = rawParagraph\n        .replace(/<[^>]+>/g, ' ')\n        .replace(/&nbsp;/g, ' ')\n        .replace(/&amp;/g, '&')\n        .replace(/&quot;/g, '\"')\n        .replace(/&#39;/g, \"'\")\n        .replace(/\\s+/g, ' ')\n        .trim();\n      \n      if (paragraph.length > 20) {\n        fallbackParagraphs.push(paragraph);\n      }\n    }\n    \n    bodyContent = fallbackParagraphs.join(' ');\n  }\n  \n  // Truncate if too long\n  if (bodyContent.length > 2000) {\n    bodyContent = bodyContent.substring(0, 2000) + '...';\n  }\n  \n  extractedArticles.push({\n    json: {\n      title: title,\n      url: articleUrl,\n      source: source,\n      publishedAt: publishedAt,\n      description: `Noticia de ${category}`,\n      content: bodyContent || title,\n      category: category\n    }\n  });\n}\n\nif (extractedArticles.length === 0) {\n  return [{ json: { error: 'No Cadena3 articles extracted' } }];\n}\n\nreturn extractedArticles;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2736,
+        288
+      ],
+      "id": "7b8a6c15-f49f-4a08-b8c0-5f4bd6653318",
+      "name": "Extract Cadena3 Text"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "fieldsToMatchString": "title",
+        "joinMode": "keepNonMatches",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        3376,
+        144
+      ],
+      "id": "f201b4b3-3f5d-4b53-893a-d85aa1bf9e4e",
+      "name": "Merge MiTelefe + Cadena3"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5264,
+        -160
+      ],
+      "id": "3f8bf7e1-c98a-4532-8368-b027882ec0c9",
+      "name": "Get Existing Titles",
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JhQA9KRTfP6mRiYG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        400,
+        384
+      ],
+      "id": "4e9fb207-b90c-4035-9ad8-570abd1f725c",
+      "name": "Skip Clear"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit?gid=0#gid=0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -576,
+        32
+      ],
+      "id": "8fd8a213-9dc6-4473-95bb-8e712aac02c4",
+      "name": "Read Articles Before Clear",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JhQA9KRTfP6mRiYG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if spreadsheet has articles to summarize\nconst items = $input.all();\n\n// If no items or only header row, skip slideshow generation\nif (!items || items.length <= 1) {\n  return [{\n    json: {\n      hasArticles: false,\n      message: 'No articles to summarize - skipping slideshow generation'\n    }\n  }];\n}\n\n// Filter out header row and prepare article summaries\nconst articles = items.slice(1).filter(item => {\n  const title = item.json.title || item.json[0];\n  return title && title !== 'title' && title.length > 0;\n});\n\nif (articles.length === 0) {\n  return [{\n    json: {\n      hasArticles: false,\n      message: 'No valid articles found - skipping slideshow generation'\n    }\n  }];\n}\n\n// Prepare consolidated summary text for LLM\nlet summaryText = `You have ${articles.length} news articles to visualize:\\n\\n`;\n\narticles.forEach((article, index) => {\n  const title = article.json.title || article.json[0] || 'Unknown Title';\n  const summary = article.json.summary || article.json[4] || 'No summary available';\n  const category = article.json.category || article.json[2] || 'General';\n  const emotionalTone = article.json.emotionalTone || article.json[5] || '😐';\n  const criticality = article.json.criticality || article.json[6] || 'LOW';\n  \n  summaryText += `${index + 1}. ${title}\\n`;\n  summaryText += `   Category: ${category} | Tone: ${emotionalTone} | Alert: ${criticality}\\n`;\n  summaryText += `   Summary: ${summary}\\n\\n`;\n});\n\nreturn [{\n  json: {\n    hasArticles: true,\n    articleCount: articles.length,\n    summaryText: summaryText\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        16
+      ],
+      "id": "c3aa7446-aecf-444e-a735-c8d1070f77cd",
+      "name": "Check Articles Exist"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.hasArticles }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        32
+      ],
+      "id": "fd427e89-b684-4f89-b671-2b417b929a07",
+      "name": "Has Articles?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate HTML for screenshot from article data\nconst items = $input.all();\n\nif (items.length === 0) {\n  return [{ json: { html: '<html><body><h1>No articles</h1></body></html>' } }];\n}\n\nconst item = items[0];\nconst summaryText = item.json.summaryText || '';\n\n// Parse summaryText to extract article data\nconst lines = summaryText.split('\\n').map(l => l.trim()).filter(l => l);\nconst articles = [];\nlet currentArticle = null;\nlet i = 0;\n\nwhile (i < lines.length) {\n  const line = lines[i];\n  \n  // Start of a new article (numbered line)\n  if (/^\\d+\\./.test(line)) {\n    if (currentArticle) articles.push(currentArticle);\n    \n    // Collect the full title (may span multiple lines until we hit \"Category:\")\n    let title = line.replace(/^\\d+\\.\\s*/, '').trim();\n    i++;\n    \n    while (i < lines.length && !lines[i].includes('Category:')) {\n      title += ' ' + lines[i].trim();\n      i++;\n    }\n    \n    currentArticle = { title: title };\n    continue;\n  }\n  \n  // Category line\n  if (line.includes('Category:') && currentArticle) {\n    const parts = line.split('|').map(p => p.trim());\n    currentArticle.category = parts[0].replace('Category:', '').trim();\n    currentArticle.tone = parts[1]?.replace('Tone:', '').trim() || '😐';\n    currentArticle.criticality = parts[2]?.replace('Alert:', '').trim() || 'LOW';\n    i++;\n    continue;\n  }\n  \n  // Summary line (may span multiple lines until next article or end)\n  if (line.includes('Summary:') && currentArticle) {\n    let summary = line.replace('Summary:', '').trim();\n    i++;\n    \n    // Continue collecting summary lines until we hit the next article number or end\n    while (i < lines.length && !/^\\d+\\./.test(lines[i])) {\n      summary += ' ' + lines[i].trim();\n      i++;\n    }\n    \n    currentArticle.summary = summary;\n    continue;\n  }\n  \n  i++;\n}\n\n// Don't forget the last article\nif (currentArticle) articles.push(currentArticle);\n\n// Generate HTML with dark theme and article cards\nconst getBorderColor = (criticality) => {\n  switch(criticality) {\n    case 'CRITICAL': return '#ff0000';\n    case 'HIGH': return '#ff6b00';\n    case 'MEDIUM': return '#ffd700';\n    default: return '#00ff00';\n  }\n};\n\nconst now = new Date();\nconst dateStr = now.toLocaleDateString('es-AR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });\n\nconst articleCards = articles.map(article => `\n  <div class=\"article-card\" style=\"border-left: 4px solid ${getBorderColor(article.criticality)};\">\n    <div class=\"article-header\">\n      <span class=\"emoji\">${article.tone}</span>\n      <span class=\"category\">${article.category}</span>\n      <span class=\"criticality ${article.criticality.toLowerCase()}\">${article.criticality}</span>\n    </div>\n    <h3>${article.title}</h3>\n    <p>${article.summary}</p>\n  </div>\n`).join('');\n\nconst html = `<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <style>\n    * { margin: 0; padding: 0; box-sizing: border-box; }\n    body {\n      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;\n      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);\n      color: #e0e0e0;\n      padding: 40px;\n      width: 1200px;\n      min-height: 800px;\n    }\n    .header {\n      text-align: center;\n      margin-bottom: 40px;\n      padding-bottom: 20px;\n      border-bottom: 2px solid #0f3460;\n    }\n    .header h1 {\n      color: #e94560;\n      font-size: 36px;\n      margin-bottom: 10px;\n    }\n    .header p {\n      color: #94a3b8;\n      font-size: 16px;\n    }\n    .articles-grid {\n      display: grid;\n      grid-template-columns: repeat(2, 1fr);\n      gap: 20px;\n    }\n    .article-card {\n      background: rgba(15, 52, 96, 0.3);\n      border-radius: 8px;\n      padding: 20px;\n      backdrop-filter: blur(10px);\n    }\n    .article-header {\n      display: flex;\n      align-items: center;\n      gap: 10px;\n      margin-bottom: 12px;\n    }\n    .emoji {\n      font-size: 32px;\n    }\n    .category {\n      background: #0f3460;\n      color: #64ffda;\n      padding: 4px 12px;\n      border-radius: 12px;\n      font-size: 12px;\n      font-weight: bold;\n    }\n    .criticality {\n      padding: 4px 12px;\n      border-radius: 12px;\n      font-size: 11px;\n      font-weight: bold;\n      text-transform: uppercase;\n    }\n    .criticality.critical { background: #ff0000; color: white; }\n    .criticality.high { background: #ff6b00; color: white; }\n    .criticality.medium { background: #ffd700; color: black; }\n    .criticality.low { background: #00ff00; color: black; }\n    .article-card h3 {\n      color: #ffffff;\n      font-size: 18px;\n      margin-bottom: 10px;\n      line-height: 1.4;\n    }\n    .article-card p {\n      color: #cbd5e1;\n      font-size: 14px;\n      line-height: 1.6;\n    }\n  </style>\n</head>\n<body>\n  <div class=\"header\">\n    <h1>📰 Resumen de Noticias - Córdoba</h1>\n    <p>${dateStr} • ${articles.length} artículos</p>\n  </div>\n  <div class=\"articles-grid\">\n    ${articleCards}\n  </div>\n</body>\n</html>`;\n\nreturn [{ json: { html } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        -288
+      ],
+      "id": "7d9e2030-477c-4f5b-9249-b253387b1a52",
+      "name": "Generate HTML for Image"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.screenshotone.com/take",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Access-Key",
+              "value": "YOUR_SCREENSHOTONE_API_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  html: $json.html,\n  viewport_width: 1200,\n  viewport_height: 800,\n  format: 'png',\n  image_quality: 100,\n  full_page: true,\n  cache: true,\n  cache_ttl: 2592000,\n  response_type: 'json'\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        128,
+        -320
+      ],
+      "id": "373b4104-fd7c-4148-a54e-fc9407b25474",
+      "name": "Convert HTML to Image",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "vIy6dMYJiC0XbqpL",
+          "name": "Header Auth account 6"
+        }
+      },
+      "notes": "ScreenshotOne.com - FREE: 100 screenshots/day, 10 req/sec\n\nReplace YOUR_ACCESS_KEY_HERE in X-Access-Key header with your actual API key from screenshotone.com\n\nUsing POST with JSON body (recommended for HTML content)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Store image URL from ScreenshotOne cache response\nconst items = $input.all();\n\nif (items.length === 0) {\n  return [{ json: { message: 'No image URL to save' } }];\n}\n\nconst item = items[0];\n// ScreenshotOne with cache=true returns cache_url in JSON response\nconst imageUrl = item.json?.cache_url || '';\n\nif (!imageUrl) {\n  console.log('No cache URL found in response:', item.json);\n  return [{\n    json: {\n      error: 'No cache_url in ScreenshotOne response. Make sure cache=true and response_type=json are set.',\n      debug: item.json\n    }\n  }];\n}\n\n// Save to static data for retrieval after clear\nconst staticData = $getWorkflowStaticData('global');\nstaticData.lastNewsImageUrl = imageUrl;\n\nreturn [{\n  json: {\n    imageUrl: imageUrl,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -384
+      ],
+      "id": "72ce062b-dbbc-4f9f-ac8a-43c092af0b2d",
+      "name": "Store Image URL"
+    },
+    {
+      "parameters": {
+        "mode": "mergeByIndex"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 1,
+      "position": [
+        560,
+        -128
+      ],
+      "id": "e8d24df3-4a0e-4101-94d4-f9860d343573",
+      "name": "Merge After Slideshow",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit?gid=0#gid=0",
+          "__regex": "https:\\/\\/(?:drive|docs)\\.google\\.com(?:\\/.*|)\\/d\\/([0-9a-zA-Z\\-_]+)(?:\\/.*|)"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit#gid=0"
+        },
+        "clear": "specificRange",
+        "range": "C:Z"
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        800,
+        -160
+      ],
+      "id": "2ae0e50a-8b94-470c-9266-0734c70abf66",
+      "name": "Clear sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JhQA9KRTfP6mRiYG",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Retrieve image URL from static data after clear\nconst staticData = $getWorkflowStaticData('global');\nconst imageUrl = staticData.lastNewsImageUrl || '';\n\nif (!imageUrl) {\n  return [{\n    json: {\n      previousSummaries: '',\n      timestamp: '',\n    }\n  }];\n}\n\n// Generate timestamp in Buenos Aires timezone using Luxon ($now is a luxon DateTime)\nconst timestamp = $now\n  .setZone('America/Argentina/Buenos_Aires')\n  .toFormat('yyyy-MM-dd HH:mm:ss');\n\nreturn [{\n  json: {\n    previousSummaries: imageUrl,\n    timestamp,\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        -144
+      ],
+      "id": "9bcfff90-4a84-4c9e-a781-72da198b5520",
+      "name": "Prepare Image Row"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit?gid=0#gid=0",
+          "__regex": "https:\\/\\/(?:drive|docs)\\.google\\.com(?:\\/.*|)\\/d\\/([0-9a-zA-Z\\-_]+)(?:\\/.*|)"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1c1L1U6zxX--hFER69wUu_Q3RhwwzstG-OjDWv01cHEo/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "row_number": 0
+          },
+          "matchingColumns": [
+            "previousSummaries"
+          ],
+          "schema": [
+            {
+              "id": "previousSummaries",
+              "displayName": "previousSummaries",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "publishedAt",
+              "displayName": "publishedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "emotionalTone",
+              "displayName": "emotionalTone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criticalKeywords",
+              "displayName": "criticalKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criticality",
+              "displayName": "criticality",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1312,
+        -32
+      ],
+      "id": "3061c52c-4764-4786-9e97-3f644584c578",
+      "name": "Append Image URL",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JhQA9KRTfP6mRiYG",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cron": {
+      "main": [
+        [
+          {
+            "node": "Check if Clear Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Article": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge2": {
+      "main": [
+        [
+          {
+            "node": "Extract Summaries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Summaries": {
+      "main": [
+        [
+          {
+            "node": "Analyze Emotional Tone",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Emotional Tone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Emotional Tone": {
+      "main": [
+        [
+          {
+            "node": "Merge Emotional Tone",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Emotional Tone": {
+      "main": [
+        [
+          {
+            "node": "Detect Breaking News",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Breaking News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Breaking News": {
+      "main": [
+        [
+          {
+            "node": "Merge Breaking News",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Breaking News": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis Results": {
+      "main": [
+        [
+          {
+            "node": "Format Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Output": {
+      "main": [
+        [
+          {
+            "node": "Get Existing Titles",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge3": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Clear Needed": {
+      "main": [
+        [
+          {
+            "node": "Should Clear?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Clear?": {
+      "main": [
+        [
+          {
+            "node": "Read Articles Before Clear",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Articles Before Clear": {
+      "main": [
+        [
+          {
+            "node": "Check Articles Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Articles Exist": {
+      "main": [
+        [
+          {
+            "node": "Has Articles?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Articles?": {
+      "main": [
+        [
+          {
+            "node": "Generate HTML for Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge After Slideshow",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Generate HTML for Image": {
+      "main": [
+        [
+          {
+            "node": "Convert HTML to Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert HTML to Image": {
+      "main": [
+        [
+          {
+            "node": "Store Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Image URL": {
+      "main": [
+        [
+          {
+            "node": "Merge After Slideshow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge After Slideshow": {
+      "main": [
+        [
+          {
+            "node": "Clear sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge After Clear Check": {
+      "main": [
+        [
+          {
+            "node": "Generate Category URLs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Cadena3 URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Category URLs": {
+      "main": [
+        [
+          {
+            "node": "Fetch Category Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Category Page": {
+      "main": [
+        [
+          {
+            "node": "Parse Category Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Category Links": {
+      "main": [
+        [
+          {
+            "node": "Fetch Article Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Article Body": {
+      "main": [
+        [
+          {
+            "node": "Extract Article Text (MiTelefe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Article Text (MiTelefe)": {
+      "main": [
+        [
+          {
+            "node": "Merge MiTelefe + Cadena3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Cadena3 URLs": {
+      "main": [
+        [
+          {
+            "node": "Fetch Cadena3 Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Cadena3 Category": {
+      "main": [
+        [
+          {
+            "node": "Parse Cadena3 Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Cadena3 Links": {
+      "main": [
+        [
+          {
+            "node": "Fetch Cadena3 Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Cadena3 Body": {
+      "main": [
+        [
+          {
+            "node": "Extract Cadena3 Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Cadena3 Text": {
+      "main": [
+        [
+          {
+            "node": "Merge MiTelefe + Cadena3",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge MiTelefe + Cadena3": {
+      "main": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Existing Titles": {
+      "main": [
+        [
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Skip Clear": {
+      "main": [
+        [
+          {
+            "node": "Merge After Clear Check",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Clear sheet": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Row": {
+      "main": [
+        [
+          {
+            "node": "Append Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Image URL": {
+      "main": [
+        [
+          {
+            "node": "Merge After Clear Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5d5be406-0319-48e1-a07e-310aaec634f0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ab39321656110fc4a134cbd4f16b31323c8aa5cd6afce209b53260dee49245c7"
+  },
+  "id": "udiHo6094LHKd6h5",
+  "tags": []
+}
